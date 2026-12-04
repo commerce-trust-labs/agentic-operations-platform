@@ -1,0 +1,10 @@
+0:00	This is our Operations Control Tower. The one idea behind it is reusability: the same governed building blocks handle every incident. It's a platform, not a one-off script.
+0:13	We're on the live deployment, wired to Slack. Let me take the guided tour.
+0:19	Our target is a real customer-profile and wallet service. Everything the pipeline does, it does to this service.
+0:26	This is the operating procedure that governs the incident. It defines the evidence the agent must gather, the one action it may take, and that a production change needs a human approver.
+0:38	Now I'll trigger a real P1: database latency that cascades into wallet authorization failures.
+0:43	Watch the agent work in real time. It matches the procedure, assembles evidence, diagnoses the cascade and freezes a plan. Every claim is grounded in evidence it can cite, and every step streams into the incident channel in Slack.
+0:56	(pause) And here it stops. It won't auto-execute a high-risk production change. It waits for explicit human sign-off, and the approver can't be the proposer.
+1:03	Approve. The same approval is live in Slack, and the first valid decision wins.
+1:05	The approved fix runs against the real service, and the telemetry recovers. Verification passes.
+1:16	And the entire run is reconstructed from an append-only evidence ledger. Governed investigation, human-gated action, verified recovery: fully auditable.
