@@ -1,0 +1,12 @@
+# Hero media — other/stray media stays local (see README).
+# The default reusability hero video is committed so the demo ships working.
+*.mp4
+*.webm
+*.mov
+*.jpg
+*.jpeg
+*.png
+*.webp
+!README.md
+!mission_reusability.mp4
+!mission_control.mp4

@@ -38,6 +38,11 @@ export class CustomerDomainClient {
     return response.json() as Promise<DomainSnapshot>;
   }
 
+  /** Reset the sample service to a clean baseline (used by the guided tour's "prime service" step). */
+  async reset(): Promise<DomainSnapshot> {
+    return this.post<DomainSnapshot>("/demo/reset", 2000);
+  }
+
   private async post<T>(path: string, timeoutMs: number): Promise<T> {
     const response = await fetch(`${this.profileUrl}${path}`, { method: "POST", signal: AbortSignal.timeout(timeoutMs) });
     if (!response.ok) throw new Error(`customer profile service returned HTTP ${response.status}`);

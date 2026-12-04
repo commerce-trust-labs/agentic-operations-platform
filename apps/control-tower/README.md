@@ -12,8 +12,8 @@ Slack thread** (first valid decision wins), and a **Demo Lab** drawer houses
 the five guardrail scenarios. It runs the **same real platform code** the CLI
 demo (`pnpm demo`) and the test suite exercise — the UI just streams it.
 
-Design language: light, warm enterprise console (Commerce Trust Labs) —
-Manrope + DM Mono, orange for *authorization required*, blue for
+Design language: dark enterprise console —
+Inter + JetBrains Mono, orange for *authorization required*, blue for
 *evidence/context*, green only for *verified*, red only for *blocked/failed*.
 Confidence is shown as **itemized, evidence-grounded dimensions — never a
 single fabricated percentage**, because that honesty is the product's whole

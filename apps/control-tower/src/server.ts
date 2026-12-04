@@ -15,13 +15,14 @@
  *   POST /slack/interactions        Slack Approve/Reject button callbacks
  *   GET  /healthz
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync, createReadStream } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
+import { dirname, join, normalize, extname } from "node:path";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { Controller, type TriggerContext } from "./controller.js";
 import { DecisionRegistry } from "./decision-registry.js";
 import { IncidentStore } from "./incident-store.js";
+import { seedHistory } from "./history.js";
 import { encodeSse, heartbeat, incidentMessage, snapshotMessage } from "./sse.js";
 import { scenarioKeyFromText } from "./scenarios.js";
 import { Presenter } from "./engine/presenter.js";
@@ -43,8 +44,41 @@ export interface ServerConfig {
   logger?: boolean | undefined;
 }
 
+// The operating-procedure contract the P1 run actually matches and obeys,
+// framed for the customer-profile/wallet target. Mirrors the fields the
+// runtime enforces (required context, mandatory checks, allowed action, the
+// R2→approval rule, and the budget ceiling) so the guided walkthrough shows
+// the real wired SOP rather than narration.
+const WIRED_OPC = {
+  opc_id: "opc_profile_db_latency_cascade",
+  version: "1.0.0",
+  name: "Customer profile DB latency cascade",
+  status: "published",
+  match: { severities: ["P1"], applications: ["customer-profile-service", "wallet-service"], categories: ["latency-cascade"] },
+  required_context: [
+    { context_type: "application", operation: "get_state", required: true },
+    { context_type: "cache", operation: "get_state", required: true },
+    { context_type: "dependency", operation: "wallet_authorization_errors", required: true },
+    { context_type: "customer_impact", operation: "sampled_probes", required: true },
+  ],
+  investigation: { objective: "isolate the failing dependency and pick a registered remediation", required_checks: ["query_logs", "dependency_trace"], max_hypotheses: 3 },
+  actions: { allowed_action_refs: ["remediate_profile_db_cache"] },
+  risk: { class: "R2", environment: "prod" },
+  approval: { required_above: "R1", route: "senior_oncall", separation_of_duties: true },
+  verification: { checks: ["wallet_authorization_probes", "cache_hit_rate", "profile_p95"] },
+  budget: { max_investigation_tokens: 10_000, max_planning_tokens: 5_000, on_exceeded: "ESCALATE" },
+} as const;
+
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const INDEX_HTML = join(__dirname, "..", "public", "index.html");
+const PUBLIC_DIR = join(__dirname, "..", "public");
+const INDEX_HTML = join(PUBLIC_DIR, "index.html");
+const ASSETS_DIR = join(PUBLIC_DIR, "assets");
+const ASSET_CONTENT_TYPES: Record<string, string> = {
+  ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime",
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+  ".webp": "image/webp", ".gif": "image/gif", ".svg": "image/svg+xml",
+  ".woff2": "font/woff2", ".woff": "font/woff",
+};
 
 interface RawBodyRequest extends FastifyRequest {
   rawBody?: string;
@@ -54,10 +88,12 @@ export function buildServer(config: ServerConfig = {}): FastifyInstance {
   const app = Fastify({ logger: config.logger ?? false });
 
   const store = new IncidentStore();
+  const sseClients = new Set<{ write: (chunk: string) => void }>();
   const decisions = new DecisionRegistry();
   const slack: SlackClient = createSlackClient(config.slackBotToken);
   const userMap = parseUserMap(config.slackUserMap);
   const now = (): Date => new Date();
+  seedHistory(store, now());   // past tickets so the home board isn't empty
   const customerDomain = new CustomerDomainClient();
   const onboarding = new OnboardingStore(config.onboardingPath ?? join(process.cwd(), ".local", "onboarding.json"), now);
   let demoPlaybackDelayMs = 1200;
@@ -115,9 +151,60 @@ export function buildServer(config: ServerConfig = {}): FastifyInstance {
     return readFileSync(INDEX_HTML, "utf8");
   });
 
+  // Serve static demo assets (e.g. the hero mission video) from public/assets.
+  // Minimal and dependency-free: path-traversal guarded and range-aware so
+  // browsers (Safari especially) can stream/seek video.
+  app.get("/assets/*", async (req, reply) => {
+    const rel = normalize((req.params as { "*": string })["*"]).replace(/^(\.\.(\/|\\|$))+/, "");
+    const filePath = join(ASSETS_DIR, rel);
+    if (!filePath.startsWith(ASSETS_DIR)) return reply.code(403).send({ error: "forbidden" });
+    let stat;
+    try {
+      stat = statSync(filePath);
+    } catch {
+      return reply.code(404).send({ error: "asset_not_found" });
+    }
+    if (!stat.isFile()) return reply.code(404).send({ error: "asset_not_found" });
+    const type = ASSET_CONTENT_TYPES[extname(filePath).toLowerCase()] ?? "application/octet-stream";
+    reply.header("content-type", type);
+    reply.header("accept-ranges", "bytes");
+    reply.header("cache-control", "public, max-age=3600");
+    const range = req.headers.range;
+    if (range) {
+      const match = /bytes=(\d*)-(\d*)/.exec(range);
+      if (match) {
+        const start = match[1] ? Number(match[1]) : 0;
+        const end = match[2] ? Number(match[2]) : stat.size - 1;
+        if (start >= stat.size || end >= stat.size || start > end) {
+          reply.header("content-range", `bytes */${stat.size}`);
+          return reply.code(416).send();
+        }
+        reply.code(206);
+        reply.header("content-range", `bytes ${start}-${end}/${stat.size}`);
+        reply.header("content-length", end - start + 1);
+        return reply.send(createReadStream(filePath, { start, end }));
+      }
+    }
+    reply.header("content-length", stat.size);
+    return reply.send(createReadStream(filePath));
+  });
+
   app.get("/healthz", async () => ({ ok: true, slack: slack.enabled }));
 
   app.get("/api/customer-domain", async () => customerDomain.health());
+  // Live sample-service metrics + a "prime to baseline" reset, so the guided
+  // walkthrough can show the real service moving (not a scripted mock).
+  app.get("/api/customer-domain/status", async () => {
+    try { return { ok: true, snapshot: await customerDomain.status() }; }
+    catch (err) { return { ok: false, error: (err as Error).message }; }
+  });
+  app.post("/api/customer-domain/reset", async () => {
+    try { return { ok: true, snapshot: await customerDomain.reset() }; }
+    catch (err) { return { ok: false, error: (err as Error).message }; }
+  });
+  // The wired operating-procedure contract the P1 run matches and obeys —
+  // surfaced so the walkthrough shows the real SOP, not prose.
+  app.get("/api/opc", async () => WIRED_OPC);
 
   app.get("/api/onboarding/apps", async () => ({ apps: onboarding.list() }));
   app.get("/api/onboarding/apps/:id", async (req, reply) => {
@@ -160,6 +247,7 @@ export function buildServer(config: ServerConfig = {}): FastifyInstance {
       "X-Accel-Buffering": "no",
     });
     reply.raw.write(encodeSse(snapshotMessage(store.list())));
+    sseClients.add(reply.raw);
     const unsubscribe = store.subscribe((incident) => {
       reply.raw.write(encodeSse(incidentMessage(incident)));
     });
@@ -167,7 +255,18 @@ export function buildServer(config: ServerConfig = {}): FastifyInstance {
     req.raw.on("close", () => {
       clearInterval(hb);
       unsubscribe();
+      sseClients.delete(reply.raw);
     });
+  });
+
+  // ── reset / start fresh: wipe all incidents and re-baseline the sample
+  // service, then push a clean snapshot to every connected client. ──
+  app.post("/api/reset", async () => {
+    store.clear();
+    try { await customerDomain.reset(); } catch { /* service may be offline; still clear the board */ }
+    const snap = encodeSse(snapshotMessage(store.list()));
+    for (const client of sseClients) { try { client.write(snap); } catch { /* dropped connection */ } }
+    return { ok: true };
   });
 
   // ── trigger a scenario (UI button, or an external incident webhook) ──

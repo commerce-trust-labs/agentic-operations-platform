@@ -56,6 +56,19 @@ export interface RunScenarioDeps {
 
 const N = F.NOW;
 
+// Returns the customer-domain client only if its services are reachable right
+// now, so scenes can light up the live fault when available and silently fall
+// back to the deterministic sandbox path when it isn't. Never throws.
+async function resolveLiveDomain(client?: CustomerDomainClient): Promise<CustomerDomainClient | undefined> {
+  if (!client) return undefined;
+  try {
+    const health = await client.health();
+    return health.ok ? client : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function runScenario(deps: RunScenarioDeps): Promise<void> {
   await deps.presenter.start();
   try {
@@ -128,11 +141,22 @@ async function sceneHappyPath(deps: RunScenarioDeps): Promise<void> {
 
   await presenter.lane("RECEIVED");
   await presenter.step('P1 incident received: "Customer profile latency is cascading into wallet authorization failures"');
+  // Use the live customer-domain services only when they're actually
+  // reachable. A health check (never a bare trigger) decides — so an offline
+  // or absent domain service degrades to the deterministic sandbox path
+  // instead of failing the flagship scene mid-presentation.
+  const live = await resolveLiveDomain(deps.customerDomain);
   let impact: DomainSnapshot | undefined;
-  if (deps.customerDomain) {
-    impact = await deps.customerDomain.triggerProfileCascade();
-    await presenter.ok(`Live fault reproduced: profile p95 ${impact.profile.p95Ms} ms; wallet success ${impact.wallet.successRate}% (${impact.wallet.failures}/${impact.wallet.authorizations} failed)`, "OBSERVATION");
-    await presenter.why(`the wallet service calls customer-profile before authorizing funds; ${impact.profile.dbReads} uncached reads amplified one slow database into downstream failures`);
+  if (live) {
+    try {
+      impact = await live.triggerProfileCascade();
+      await presenter.ok(`Live fault reproduced: profile p95 ${impact.profile.p95Ms} ms; wallet success ${impact.wallet.successRate}% (${impact.wallet.failures}/${impact.wallet.authorizations} failed)`, "OBSERVATION");
+      await presenter.why(`the wallet service calls customer-profile before authorizing funds; ${impact.profile.dbReads} uncached reads amplified one slow database into downstream failures`);
+    } catch {
+      // The service went away between the health check and the trigger.
+      // Fall back to the sandbox narrative rather than failing the scene.
+      impact = undefined;
+    }
   }
 
   const match = await matchOpc(F.incident(), [F.errorSpikeOpc()], { minimumRequiredMargin: 0.15, semanticMatcher: new TextOverlapSemanticMatcher(), evidenceSink: new InMemoryOpcMatchEvidenceSink() });
@@ -251,11 +275,16 @@ async function sceneHappyPath(deps: RunScenarioDeps): Promise<void> {
     return;
   }
   let remediation: Awaited<ReturnType<CustomerDomainClient["remediateProfileCascade"]>> | undefined;
-  if (deps.customerDomain) {
-    remediation = await deps.customerDomain.remediateProfileCascade();
-    for (const fixed of remediation.fixed) await presenter.ok(`Fixed: ${fixed}`, "ACTION_RESULT");
-    await presenter.ok(`Before → after: profile p95 ${remediation.before.profile.p95Ms} → ${remediation.after.profile.p95Ms} ms; wallet success ${remediation.before.wallet.successRate}% → ${remediation.after.wallet.successRate}%`, "ACTION_RESULT");
-  } else {
+  if (live && impact) {
+    try {
+      remediation = await live.remediateProfileCascade();
+      for (const fixed of remediation.fixed) await presenter.ok(`Fixed: ${fixed}`, "ACTION_RESULT");
+      await presenter.ok(`Before → after: profile p95 ${remediation.before.profile.p95Ms} → ${remediation.after.profile.p95Ms} ms; wallet success ${remediation.before.wallet.successRate}% → ${remediation.after.wallet.successRate}%`, "ACTION_RESULT");
+    } catch {
+      remediation = undefined;
+    }
+  }
+  if (!remediation) {
     await presenter.ok(`Preflight passed → executed against the sandbox (version 1.2.3 → ${String(connector.getTargetState("version"))})`, "ACTION_RESULT");
   }
 
