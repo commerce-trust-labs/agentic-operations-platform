@@ -19,12 +19,31 @@ services:
       # dependency that a production install would skip.
       - key: NODE_VERSION
         value: "24"
-      # Shared password for the UI and API (user name below). Render generates a
-      # random value on first deploy — read or change it in the dashboard.
-      - key: AOP_DEMO_PASSWORD
+      # Sign-in (apps/control-tower/src/auth). On Render it is always required and
+      # fails closed: until AOP_ALLOWED_EMAILS is set, nobody can get in.
+      # Who may sign in: emails and/or whole domains, e.g. "you@gmail.com @homedepot.com".
+      - key: AOP_ALLOWED_EMAILS
+        sync: false
+      # Who may open /admin/activity (defaults to the exact emails above).
+      - key: AOP_ADMIN_EMAILS
+        sync: false
+      # Signs session cookies and sign-in links. Render generates it once.
+      - key: AOP_AUTH_SECRET
         generateValue: true
-      - key: AOP_DEMO_USER
-        value: demo
+      # "Continue with Google": an OAuth client (Web application) whose redirect URI
+      # is https://<service>.onrender.com/auth/google/callback.
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      # Emailed one-time sign-in links, sent through Resend.
+      - key: RESEND_API_KEY
+        sync: false
+      - key: AOP_EMAIL_FROM
+        sync: false
+      # Optional: post each sign-in (and refusal) to this Slack channel.
+      - key: AOP_ACTIVITY_SLACK_CHANNEL
+        sync: false
       # Optional Slack wiring. Set real values in the Render dashboard, never here.
       - key: SLACK_BOT_TOKEN
         sync: false

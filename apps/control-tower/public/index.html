@@ -296,6 +296,8 @@
       ::-webkit-scrollbar-thumb:hover { background: #3a4150; background-clip: padding-box; }
 
       header { box-shadow: 0 1px 0 rgba(0,0,0,.45), 0 10px 30px rgba(0,0,0,.28); }
+      /* Lift the header (and its More menu) above the page's z-index:1 content; stays under the drawer overlay (40). */
+      header { position: relative; z-index: 35; }
       .chip { background: linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.012)); box-shadow: inset 0 1px 0 rgba(255,255,255,.05); }
       .chip.count { background: var(--orange-soft); }
       button { background: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.012)); box-shadow: inset 0 1px 0 rgba(255,255,255,.045); transition: transform .14s, filter .14s, border-color .14s, background .14s; }
@@ -335,6 +337,8 @@
         background: linear-gradient(180deg, #1d2029, #15171d); border: 1px solid var(--line-strong); border-radius: 12px;
         box-shadow: 0 18px 44px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.05); padding: 6px; display: flex; flex-direction: column; gap: 2px; }
       .menu[hidden] { display: none; }
+      #accountItems { display: contents; }
+      #accountItems .who { display: block; font-size: 11px; opacity: .6; white-space: nowrap; }
       .menu button { text-align: left; border: none; background: transparent; box-shadow: none; padding: 9px 12px; border-radius: 8px; width: 100%; }
       .menu button:hover { background: var(--faint); transform: none; border: none; }
       .status-pop { min-width: 230px; padding: 8px; gap: 2px; }
@@ -493,6 +497,7 @@
           <button onclick="openLab();closeMenu()">Demo Lab</button>
           <button onclick="toggleTheme();closeMenu()">Theme: <span class="theme-name">Reusability</span></button>
           <button onclick="resetDemo();closeMenu()">Reset demo</button>
+          <div id="accountItems"></div>
         </div>
       </div>
     </header>
@@ -566,8 +571,29 @@
       }
 
       async function post(url, body) {
-        try { const r = await fetch(url, { method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify(body||{}) }); return await r.json().catch(()=>({})); }
+        try { const r = await fetch(url, { method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify(body||{}) }); if (r.status === 401) { location.href = "/login"; return { error: "signed_out" }; } return await r.json().catch(()=>({})); }
         catch { return { error: "network" }; }
+      }
+
+      // ── signed-in user + screen tracking (both no-ops when the server runs without sign-in) ──
+      let me = null, lastView = "", pendingView = null;
+      function track(screen, detail) {
+        if (!me) { pendingView = [screen, detail]; return; }
+        const key = screen + "|" + (detail || "");
+        if (key === lastView) return;
+        lastView = key;
+        fetch("/api/activity/view", { method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify({ screen, detail: detail ? String(detail) : undefined }), keepalive:true }).catch(()=>{});
+      }
+      async function checkSession() {
+        try {
+          const r = await fetch("/auth/me");
+          if (r.status === 401) { location.href = "/login"; return; }
+          if (!r.ok) return;
+          me = await r.json();
+          el("accountItems").innerHTML = (me.admin ? `<button onclick="location.href='/admin/activity'">Activity log</button>` : "")
+            + `<button onclick="location.href='/auth/logout'">Sign out<span class="who">${esc(me.email)}</span></button>`;
+          if (pendingView) { const [s, d] = pendingView; pendingView = null; track(s, d); }
+        } catch {}
       }
       function playbackDelay() { return SPEEDS[speedIndex].delay; }
       function updateSpeed(value) {
@@ -640,6 +666,7 @@
         if (h) { h.classList.add("hidden"); setTimeout(() => { h.style.display = "none"; }, 850); }
         if (trigger !== true) { selectedId = null; closeAll(); renderAll(); }  // land on the home page
         if (trigger === true) simulate();
+        track("console");
       }
       async function resetDemo() {
         if (!confirm("Clear all incidents and re-baseline the sample service? This starts a fresh demo — old incidents will be removed.")) return;
@@ -648,7 +675,7 @@
         incidents.clear(); selectedId = null; submitState.clear(); seen.clear(); telemetry.samples = [];
         closeAll(); renderAll();
       }
-      function goHome() { selectedId = null; closeAll(); renderWorkspace(); renderInspector(); }
+      function goHome() { selectedId = null; closeAll(); renderWorkspace(); renderInspector(); track("console-home"); }
 
       // ── guided walkthrough tour (wired to real pipeline state) ──
       let tour = { active:false, i:0, incidentId:null, metrics:null, opc:null, knownIds:null, busy:false };
@@ -667,8 +694,8 @@
         tour = { active:true, i:0, incidentId:null, metrics:null, opc:null, knownIds:null, busy:false };
         renderAll(); tourEnter();
       }
-      function exitTour() { tour.active = false; clearHighlight(); el("tour").hidden = true; renderAll(); }
-      async function tourEnter() { const s = TOUR_STEPS[tour.i]; if (s.onEnter) { try { await s.onEnter(); } catch {} } renderTour(); }
+      function exitTour() { tour.active = false; clearHighlight(); el("tour").hidden = true; renderAll(); track("guided-demo", "exit"); }
+      async function tourEnter() { track("guided-demo", `step ${tour.i + 1}/${TOUR_STEPS.length}`); const s = TOUR_STEPS[tour.i]; if (s.onEnter) { try { await s.onEnter(); } catch {} } renderTour(); }
       function nextStep() { if (tour.i < TOUR_STEPS.length - 1) { tour.i++; tourEnter(); } else exitTour(); }
       function tourTick() {
         const s = TOUR_STEPS[tour.i];
@@ -821,7 +848,7 @@
           <div class="meta"><span class="stat st-${inc.status}">${inc.status.replace(/_/g," ")}</span><span class="tag">${esc(inc.service||"")}</span></div>
         </div>`;
       }
-      function select(id) { selectedId = id; renderAll(); }
+      function select(id) { selectedId = id; renderAll(); track("incident", id); }
 
       // ── workspace ──
       function renderWorkspace() {
@@ -1055,7 +1082,7 @@
         const t = inc.trust||{}; const ok = t.claims && t.planIntegrity;
         return `<div class="trustbadge" onclick="openInspector()"><span class="t">Trust ${ok?"verified":"envelope"}</span><span style="font-size:12px;color:var(--muted)">${t.claims?`${t.claims} grounded`:"—"} · ${t.policy||"policy"} · ${t.connector||"—"} ›</span></div>`;
       }
-      function openInspector() { const d=el("inspDrawer"); d.innerHTML = `<button class="close" onclick="closeAll()">✕</button><div class="insp">${inspectorHtml(incidents.get(selectedId))}</div>`; el("overlay").classList.add("show"); d.classList.add("show"); }
+      function openInspector() { track("inspector", selectedId); const d=el("inspDrawer"); d.innerHTML = `<button class="close" onclick="closeAll()">✕</button><div class="insp">${inspectorHtml(incidents.get(selectedId))}</div>`; el("overlay").classList.add("show"); d.classList.add("show"); }
 
       // ── application onboarding registry ──
       const splitList = (value) => String(value||"").split(/[,\n]/).map(v=>v.trim()).filter(Boolean);
@@ -1067,6 +1094,7 @@
           sops:[{id:"sop-latency",name:"Service Latency Response",version:"1.0.0",matchTerms:["latency","timeout"],serviceIds:["service-api"],steps:["Inspect service health and dependency metrics","Identify the constrained dependency","Freeze the remediation plan","Request approval when required","Execute through the registered connector","Verify customer-facing recovery"],riskClass:"R2",approvalRole:"senior_oncall",enabled:true}] };
       }
       function openOnboarding(id) {
+        track("onboarding", id || "new");
         const existing = id ? onboardedApps.find(a=>a.id===id) : null;
         onboardDraft = existing ? JSON.parse(JSON.stringify(existing)) : freshOnboarding();
         onboardStep = 0; onboardError = "";
@@ -1113,10 +1141,11 @@
       function onboardBack(){onboardError="";onboardStep=Math.max(0,onboardStep-1);renderOnboarding()}
       async function saveOnboarding(){onboardError="";const method=onboardDraft.id?"PUT":"POST";const url=onboardDraft.id?`/api/onboarding/apps/${onboardDraft.id}`:"/api/onboarding/apps";try{const r=await fetch(url,{method,headers:{"content-type":"application/json"},body:JSON.stringify(onboardDraft)});const result=await r.json();if(!r.ok){onboardError=(result.issues||[result.error]).join(" · ");renderOnboarding();return}await loadOnboardedApps();openRegistry(result.app.id)}catch(e){onboardError="Could not save configuration: "+e.message;renderOnboarding()}}
       async function loadOnboardedApps(){try{const result=await(await fetch("/api/onboarding/apps")).json();onboardedApps=result.apps||[]}catch{onboardedApps=[]}if(!incidents.get(selectedId))renderWorkspace()}
-      function openRegistry(focusId){const d=el("drawer");d.classList.add("wide");let html=`<button class="close" onclick="closeAll()">✕</button><h2>Agentic OPS application registry</h2><p class="note">${onboardedApps.length} application(s) · ${onboardedApps.reduce((n,a)=>n+a.services.length,0)} services · ${onboardedApps.reduce((n,a)=>n+a.triggers.length,0)} triggers · ${onboardedApps.reduce((n,a)=>n+a.sops.length,0)} SOPs</p><div class="acts"><button class="primary" onclick="openOnboarding()">Onboard application</button></div>`;for(const app of onboardedApps){html+=`<div class="repeat-card" style="${focusId===app.id?'border-color:var(--green)':''}"><div class="repeat-head"><strong>${esc(app.name)}</strong><span class="stat st-${app.status==='ACTIVE'?'RESOLVED':'ESCALATED'}">${esc(app.status)}</span><span class="spacer"></span><button onclick="openOnboarding('${app.id}')">Edit</button></div><div class="note">${esc(app.description)}</div><div class="facts"><span class="fk">Owner</span><span class="fv">${esc(app.owner)}</span><span class="fk">Environment</span><span class="fv mono">${esc(app.environment)}</span><span class="fk">Services</span><span class="fv">${app.services.map(s=>`${esc(s.name)} · ${esc(s.access.mode)} · ${s.access.allowedActions.length} actions`).join("<br>")}</span><span class="fk">Triggers</span><span class="fv">${app.triggers.map(t=>`${esc(t.type)} · ${esc(t.event)} · ${esc(t.severity)}`).join("<br>")}</span><span class="fk">SOPs</span><span class="fv">${app.sops.map(s=>`${esc(s.name)} · ${esc(s.riskClass)} · ${esc(s.approvalRole||"automatic")}`).join("<br>")}</span></div></div>`}d.innerHTML=html;el("overlay").classList.add("show");d.classList.add("show")}
+      function openRegistry(focusId){track("applications");const d=el("drawer");d.classList.add("wide");let html=`<button class="close" onclick="closeAll()">✕</button><h2>Agentic OPS application registry</h2><p class="note">${onboardedApps.length} application(s) · ${onboardedApps.reduce((n,a)=>n+a.services.length,0)} services · ${onboardedApps.reduce((n,a)=>n+a.triggers.length,0)} triggers · ${onboardedApps.reduce((n,a)=>n+a.sops.length,0)} SOPs</p><div class="acts"><button class="primary" onclick="openOnboarding()">Onboard application</button></div>`;for(const app of onboardedApps){html+=`<div class="repeat-card" style="${focusId===app.id?'border-color:var(--green)':''}"><div class="repeat-head"><strong>${esc(app.name)}</strong><span class="stat st-${app.status==='ACTIVE'?'RESOLVED':'ESCALATED'}">${esc(app.status)}</span><span class="spacer"></span><button onclick="openOnboarding('${app.id}')">Edit</button></div><div class="note">${esc(app.description)}</div><div class="facts"><span class="fk">Owner</span><span class="fv">${esc(app.owner)}</span><span class="fk">Environment</span><span class="fv mono">${esc(app.environment)}</span><span class="fk">Services</span><span class="fv">${app.services.map(s=>`${esc(s.name)} · ${esc(s.access.mode)} · ${s.access.allowedActions.length} actions`).join("<br>")}</span><span class="fk">Triggers</span><span class="fv">${app.triggers.map(t=>`${esc(t.type)} · ${esc(t.event)} · ${esc(t.severity)}`).join("<br>")}</span><span class="fk">SOPs</span><span class="fv">${app.sops.map(s=>`${esc(s.name)} · ${esc(s.riskClass)} · ${esc(s.approvalRole||"automatic")}`).join("<br>")}</span></div></div>`}d.innerHTML=html;el("overlay").classList.add("show");d.classList.add("show")}
 
       // ── demo lab ──
       function openLab() {
+        track("demo-lab");
         const groups = {};
         scenarios.filter(s=>s.scene>=2).forEach(s=>{ const m=LAB[s.key]||{}; (groups[m.group||"Scenarios"]=groups[m.group||"Scenarios"]||[]).push(s); });
         let html = `<button class="close" onclick="closeAll()">✕</button><h2>Demo Lab · Top 10 revenue-risk incidents</h2><p style="color:var(--muted);font-size:13px;margin:0 0 6px">Realistic cache, database, identity, and wallet failure patterns. Each run exposes impact evidence, the safety control, and expected containment.</p>`;
@@ -1159,7 +1188,7 @@
           if (isNew && (!selectedId || !incidents.get(selectedId))) selectedId = inc.id;
           renderAll();
         });
-        es.onerror = () => { streamState = "off"; renderStatus(); };
+        es.onerror = () => { streamState = "off"; renderStatus(); if (me) checkSession(); };
       }
       async function pollListener() {
         try { listener = await (await fetch("/api/listener")).json(); } catch {}
@@ -1169,6 +1198,8 @@
       }
 
       applyTheme();
+      checkSession();
+      track(el("hero") ? "landing" : "console");
       connect();
       loadOnboardedApps();
       post("/api/playback", { delayMs: playbackDelay() });
