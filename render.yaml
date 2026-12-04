@@ -1,0 +1,40 @@
+# Render blueprint — the Control Tower demo on one stable HTTPS URL.
+# Deploy: Render → New → Blueprint → pick this repo. It deploys `main`.
+services:
+  - type: web
+    name: aop-control-tower
+    runtime: node
+    plan: free               # Sleeps after ~15 min idle; the next request waits
+                             # about a minute while it wakes. Open the URL a few
+                             # minutes before presenting. 'starter' is always-on.
+    branch: main
+    numInstances: 1          # Incidents and approvals live in memory, and "first
+                             # decision wins" needs a single process. Never scale out.
+    buildCommand: corepack enable && pnpm install --frozen-lockfile
+    startCommand: cd apps/control-tower && ./node_modules/.bin/tsx src/index.ts
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      # Don't add NODE_ENV=production: the server runs through tsx, a dev
+      # dependency that a production install would skip.
+      - key: NODE_VERSION
+        value: "24"
+      # Shared password for the UI and API (user name below). Render generates a
+      # random value on first deploy — read or change it in the dashboard.
+      - key: AOP_DEMO_PASSWORD
+        generateValue: true
+      - key: AOP_DEMO_USER
+        value: demo
+      # Optional Slack wiring. Set real values in the Render dashboard, never here.
+      - key: SLACK_BOT_TOKEN
+        sync: false
+      - key: SLACK_SIGNING_SECRET
+        sync: false
+      - key: SLACK_CHANNEL
+        sync: false
+      - key: SLACK_USER_MAP
+        sync: false
+      # Your onrender.com URL, e.g. https://aop-control-tower.onrender.com.
+      # Set it after the first deploy; it replaces the ngrok URL used locally.
+      - key: SLACK_CALLBACK_URL
+        sync: false

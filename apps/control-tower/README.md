@@ -120,6 +120,27 @@ Now the loop is closed:
 > with your Slack app + a public tunnel — it can't be tested from inside a
 > sandbox. The UI-only path needs none of that and is fully deterministic.
 
+## Host it on Render (one shareable URL)
+
+The repo root has a `render.yaml` blueprint. In Render: **New → Blueprint**,
+pick this repository, and apply. It deploys `main` to the free plan.
+
+- **Password.** Render generates `AOP_DEMO_PASSWORD` on the first deploy (user
+  `demo`). Read or change it under the service's *Environment* tab. With a
+  password set, the browser asks for it once; without one, the server is open,
+  which is what you want locally. `/healthz` and the two Slack callbacks stay
+  open — Slack's request signature protects those.
+- **Slack (optional).** Set `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET`,
+  `SLACK_CHANNEL` and `SLACK_USER_MAP` in the dashboard, then set
+  `SLACK_CALLBACK_URL` to the service URL
+  (`https://<name>.onrender.com`). Point the Slack app's two Request URLs at
+  `/slack/interactions` and `/slack/events` on that URL — no ngrok needed.
+- **Free plan sleeps** after about 15 minutes idle, and the next visit waits
+  about a minute while it wakes. Open the URL a few minutes before a demo, or
+  switch the plan to *Starter* for the day.
+- **One instance only.** Incidents live in memory: a redeploy or a wake from
+  sleep starts with an empty board, and scaling out would split the state.
+
 ## What's real, what's simulated
 
 - **Real:** the governed pipeline (OPC match → context → investigation → frozen

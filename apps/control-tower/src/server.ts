@@ -14,6 +14,9 @@
  *   POST /slack/events              Slack Events API (a message opens an incident)
  *   POST /slack/interactions        Slack Approve/Reject button callbacks
  *   GET  /healthz
+ *
+ * With config.basicAuth set, every route except /healthz and the two Slack
+ * callbacks requires the shared password (see basic-auth.ts).
  */
 import { readFileSync, statSync, createReadStream } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -33,6 +36,7 @@ import { parseInteractionPayload } from "./slack/parse-interaction.js";
 import { parseUserMap, resolvePrincipal } from "./slack/principal-map.js";
 import { CustomerDomainClient } from "./customer-domain-client.js";
 import { OnboardingStore, validateOnboarding, type OnboardedAppInput } from "./onboarding-store.js";
+import { BASIC_AUTH_CHALLENGE, isAuthorized, isUngatedPath, type BasicAuthCredentials } from "./basic-auth.js";
 
 export interface ServerConfig {
   slackBotToken?: string | undefined;
@@ -42,6 +46,7 @@ export interface ServerConfig {
   slackCallbackUrl?: string | undefined;
   onboardingPath?: string | undefined;
   logger?: boolean | undefined;
+  basicAuth?: BasicAuthCredentials | undefined;
 }
 
 // The operating-procedure contract the P1 run actually matches and obeys,
@@ -86,6 +91,17 @@ interface RawBodyRequest extends FastifyRequest {
 
 export function buildServer(config: ServerConfig = {}): FastifyInstance {
   const app = Fastify({ logger: config.logger ?? false });
+
+  const gate = config.basicAuth;
+  if (gate) {
+    app.addHook("onRequest", async (req, reply) => {
+      if (isUngatedPath(req.url) || isAuthorized(req.headers.authorization, gate)) {
+        return;
+      }
+      reply.code(401).header("www-authenticate", BASIC_AUTH_CHALLENGE).send({ error: "authentication required" });
+      return reply;
+    });
+  }
 
   const store = new IncidentStore();
   const sseClients = new Set<{ write: (chunk: string) => void }>();
