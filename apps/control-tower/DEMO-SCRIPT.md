@@ -4,6 +4,8 @@ A spoken voiceover script for the interactive Control Tower demo, mapped to
 the narrative flow. Written to be *said*, not read — short clauses,
 benefit-led. Two cuts: a full ~90-second walkthrough and a tight 45-second
 version for a shorter slot.
+For the click-by-click steps of the built-in **Guided demo** tour (pre-flight,
+Slack approval, fallbacks), see [WALKTHROUGH.md](WALKTHROUGH.md).
 
 Three delivery principles woven through both:
 - **Narrate the "why," not the "what."** The audience can see the clicks;
