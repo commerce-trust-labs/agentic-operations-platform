@@ -185,6 +185,11 @@ export class IncidentStore {
     return [...this.incidents.values()];
   }
 
+  /** Remove every incident — used by the demo "reset / start fresh" control. */
+  clear(): void {
+    this.incidents.clear();
+  }
+
   get(id: string): Incident | undefined {
     return this.incidents.get(id);
   }
@@ -209,6 +214,17 @@ export class IncidentStore {
       createdAt: input.at,
       updatedAt: input.at,
     };
+    this.incidents.set(incident.id, incident);
+    this.publish(incident);
+    return incident;
+  }
+
+  /**
+   * Inserts a fully-formed incident directly — used to seed historical
+   * (already-terminal) tickets at boot so the board isn't empty on the home
+   * page. Unlike create(), it does not force RECEIVED/RUNNING.
+   */
+  seed(incident: Incident): Incident {
     this.incidents.set(incident.id, incident);
     this.publish(incident);
     return incident;
