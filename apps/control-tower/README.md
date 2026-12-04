@@ -9,8 +9,10 @@ evidence-grounded claims, the frozen-plan hash, the policy result, the
 `ON_BEHALF_OF` authorization, the connector (SANDBOX vs real), and the ledger
 event count. A **live approval gate can be acted on from the UI or a real
 Slack thread** (first valid decision wins), and a **Demo Lab** drawer houses
-the five guardrail scenarios. It runs the **same real platform code** the CLI
-demo (`pnpm demo`) and the test suite exercise — the UI just streams it.
+ten customer profile / wallet lab incidents. It runs the **same real platform
+code** the CLI demo (`pnpm demo`) and the test suite exercise — the UI just
+streams it. The five guardrail scenes (ambiguous ticket, frozen plan, preflight
+drift, emergency halt, budget) live in the CLI demo (`pnpm demo`).
 
 Design language: dark enterprise console —
 Inter + JetBrains Mono, orange for *authorization required*, blue for
@@ -40,9 +42,9 @@ pnpm ui              # starts on http://localhost:4000
 
 Open <http://localhost:4000>. Click **▶ Trigger incident** to run the governed
 happy path — it parks at the approval gate; click **Approve (as riley-lead)**
-and watch it execute, verify, and resolve. The five **Scene N** buttons fire
-the guardrails (ambiguous ticket, frozen plan, preflight drift, emergency
-halt, budget) — each one is refused, live.
+and watch it execute, verify, and resolve. The **Demo Lab** scenes 2–11 walk
+through customer profile / wallet incidents (cache stampede, hot key, stale
+KYC, retry storm, …), each stopping before any production mutation.
 
 The Slack pill in the header reads **UI-only** until you wire Slack below.
 
@@ -111,7 +113,7 @@ Now the loop is closed:
 
 - **@-mention the bot** in the channel (e.g. "@bot checkout is throwing 500s")
   → an incident opens, threads its progress, and posts an **Approve / Reject**
-  card when it reaches the gate. Add "scene 3" etc. to fire a guardrail.
+  card when it reaches the gate. Add "scene 3" etc. to fire a Demo Lab incident.
 - Click **Approve** in Slack *or* in the UI — whichever acts first wins, the
   Slack card rewrites to the decision, and the UI updates over SSE. Try it
   both ways.
