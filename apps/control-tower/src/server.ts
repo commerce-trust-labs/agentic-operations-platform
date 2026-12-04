@@ -15,8 +15,10 @@
  *   POST /slack/interactions        Slack Approve/Reject button callbacks
  *   GET  /healthz
  *
- * With config.basicAuth set, every route except /healthz and the two Slack
- * callbacks requires the shared password (see basic-auth.ts).
+ * With config.auth set, every route except /healthz, the two Slack callbacks
+ * and the sign-in pages needs a signed-in, allowlisted user (Google or an
+ * emailed link), API calls are rate-limited, and sign-ins, screens viewed and
+ * actions are recorded (see auth/register-auth.ts).
  */
 import { readFileSync, statSync, createReadStream } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -36,7 +38,8 @@ import { parseInteractionPayload } from "./slack/parse-interaction.js";
 import { parseUserMap, resolvePrincipal } from "./slack/principal-map.js";
 import { CustomerDomainClient } from "./customer-domain-client.js";
 import { OnboardingStore, validateOnboarding, type OnboardedAppInput } from "./onboarding-store.js";
-import { BASIC_AUTH_CHALLENGE, isAuthorized, isUngatedPath, type BasicAuthCredentials } from "./basic-auth.js";
+import type { AuthConfig } from "./auth/config.js";
+import { registerAuth, type AuthDeps } from "./auth/register-auth.js";
 
 export interface ServerConfig {
   slackBotToken?: string | undefined;
@@ -46,7 +49,10 @@ export interface ServerConfig {
   slackCallbackUrl?: string | undefined;
   onboardingPath?: string | undefined;
   logger?: boolean | undefined;
-  basicAuth?: BasicAuthCredentials | undefined;
+  /** Sign-in, rate limits and activity tracking. Unset = open (local dev). */
+  auth?: AuthConfig | undefined;
+  /** Test seams for auth (clock, fetch, email sender). */
+  authDeps?: AuthDeps | undefined;
 }
 
 // The operating-procedure contract the P1 run actually matches and obeys,
@@ -90,23 +96,30 @@ interface RawBodyRequest extends FastifyRequest {
 }
 
 export function buildServer(config: ServerConfig = {}): FastifyInstance {
-  const app = Fastify({ logger: config.logger ?? false });
-
-  const gate = config.basicAuth;
-  if (gate) {
-    app.addHook("onRequest", async (req, reply) => {
-      if (isUngatedPath(req.url) || isAuthorized(req.headers.authorization, gate)) {
-        return;
-      }
-      reply.code(401).header("www-authenticate", BASIC_AUTH_CHALLENGE).send({ error: "authentication required" });
-      return reply;
-    });
-  }
+  // Behind Render's proxy, trust X-Forwarded-For/-Proto so rate limits and the
+  // activity log see the client's IP and cookies are marked Secure.
+  const app = Fastify({ logger: config.logger ?? false, trustProxy: Boolean(config.auth) });
 
   const store = new IncidentStore();
   const sseClients = new Set<{ write: (chunk: string) => void }>();
   const decisions = new DecisionRegistry();
   const slack: SlackClient = createSlackClient(config.slackBotToken);
+  if (config.auth) {
+    const activityChannel = config.auth.activitySlackChannel;
+    registerAuth(app, config.auth, {
+      ...(activityChannel && slack.enabled
+        ? {
+            notify: (e) => {
+              const text = e.kind === "login"
+                ? `:key: ${e.email} signed in to the Control Tower (${e.method === "google" ? "Google" : "email link"})`
+                : `:no_entry: Sign-in refused${e.email ? ` for ${e.email}` : ""} (${e.detail ?? "denied"})`;
+              void slack.postMessage({ channel: activityChannel, text }).catch(() => undefined);
+            },
+          }
+        : {}),
+      ...config.authDeps,
+    });
+  }
   const userMap = parseUserMap(config.slackUserMap);
   const now = (): Date => new Date();
   seedHistory(store, now());   // past tickets so the home board isn't empty

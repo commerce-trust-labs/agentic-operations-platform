@@ -127,11 +127,12 @@ Now the loop is closed:
 The repo root has a `render.yaml` blueprint. In Render: **New → Blueprint**,
 pick this repository, and apply. It deploys `main` to the free plan.
 
-- **Password.** Render generates `AOP_DEMO_PASSWORD` on the first deploy (user
-  `demo`). Read or change it under the service's *Environment* tab. With a
-  password set, the browser asks for it once; without one, the server is open,
-  which is what you want locally. `/healthz` and the two Slack callbacks stay
-  open — Slack's request signature protects those.
+- **Sign-in.** People sign in with Google or with a one-time link emailed to
+  them, and only addresses on the allowlist get in. On Render sign-in is always
+  on and fails closed: until `AOP_ALLOWED_EMAILS` is set, nobody can get in.
+  Locally, with none of the settings below, the server is open. `/healthz` and
+  the two Slack callbacks stay open, because Slack's request signature
+  protects those. See [Sign-in, rate limits and activity](#sign-in-rate-limits-and-activity).
 - **Slack (optional).** Set `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET`,
   `SLACK_CHANNEL` and `SLACK_USER_MAP` in the dashboard, then set
   `SLACK_CALLBACK_URL` to the service URL
@@ -142,6 +143,59 @@ pick this repository, and apply. It deploys `main` to the free plan.
   switch the plan to *Starter* for the day.
 - **One instance only.** Incidents live in memory: a redeploy or a wake from
   sleep starts with an empty board, and scaling out would split the state.
+
+## Sign-in, rate limits and activity
+
+Set these on the Render service's **Environment** tab (`render.yaml` lists
+them):
+
+| Variable | What it does |
+|---|---|
+| `AOP_ALLOWED_EMAILS` | Who may sign in: exact addresses and whole domains, separated by commas or spaces, e.g. `you@gmail.com @homedepot.com`. A domain entry matches that domain only, not its subdomains. Removing someone locks them out on their next request. |
+| `AOP_ADMIN_EMAILS` | Who may open **More ▾ → Activity log** (`/admin/activity`). Defaults to the exact addresses in the allowlist, never whole domains. |
+| `AOP_AUTH_SECRET` | Signs session cookies and sign-in links. Render generates it. If it's unset, a random one is made at boot and everyone is signed out on restart. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Turn on **Continue with Google**. |
+| `RESEND_API_KEY`, `AOP_EMAIL_FROM` | Turn on **Email me a sign-in link**. |
+| `AOP_SESSION_HOURS` | Session length. Default 12. |
+| `AOP_ACTIVITY_SLACK_CHANNEL` | Optional. Posts each sign-in, and each refused one, to this Slack channel. Needs the Slack bot token. |
+
+**Google.** In Google Cloud Console → APIs & Services: configure the OAuth
+consent screen (External, scopes `openid` and `email`), then **Credentials →
+Create credentials → OAuth client ID → Web application**. Add the authorized
+redirect URI `https://<service>.onrender.com/auth/google/callback`, and
+`http://localhost:4000/auth/google/callback` if you want it locally. While the
+consent screen is in *Testing*, only the test users you list there can sign in
+with Google. Publish it to let anyone on the allowlist in.
+
+**Email links.** Create a [Resend](https://resend.com) API key. Until you verify
+a sending domain in Resend, its shared `onboarding@resend.dev` sender only
+delivers to your own Resend account address. Verify a domain and set
+`AOP_EMAIL_FROM` (e.g. `Control Tower <demo@yourdomain.com>`) to email anyone
+else on the allowlist. A link works once and expires in 15 minutes. Opening it
+shows a **Continue** button, so a mail scanner that opens the link can't use it
+up. The answer to "email me a link" is the same whether or not the address is
+on the allowlist, so the form can't be used to probe the list.
+
+**Rate limits** (in memory, per instance):
+
+| What | Limit |
+|---|---|
+| Google sign-in and link confirmation | 30 per IP per 5 minutes |
+| "Email me a link" | 10 per IP and 3 per address per 15 minutes, 60 sent per hour in total |
+| API calls | 600 per user per minute |
+| Trigger, reset, onboard | 30 per user per 5 minutes |
+
+Over the limit, forms show a "too many attempts" page and the API returns `429`
+with `Retry-After`. Each refusal is recorded.
+
+**Activity.** The server records sign-ins (Google or email), refused sign-ins,
+links sent, sign-outs, each screen opened in the UI (landing, console, an
+incident, guided-demo step N, Demo Lab, Applications, onboarding, inspector),
+and every state-changing API call (trigger, approve or reject, reset, onboard),
+each with the person's email and IP. Admins see it at **More ▾ → Activity log**
+(JSON at `/api/admin/activity`). That view lives in memory and empties on a
+restart or a free-plan sleep. Every event is also written to the server log as
+JSON, so Render → **Logs**, searching `activity`, is the durable record.
 
 ## What's real, what's simulated
 

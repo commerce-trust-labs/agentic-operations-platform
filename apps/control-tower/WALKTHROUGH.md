@@ -6,8 +6,10 @@ Click-by-click steps for presenting the live Control Tower with the built-in
 should appear, and what to do if it doesn't.
 
 - **Live URL:** <https://aop-control-tower.onrender.com>
-- **Login:** user `demo`; the password is `AOP_DEMO_PASSWORD` on the Render
-  service's **Environment** tab (Render workspace `ctl`). Never put it in slides.
+- **Sign-in:** **Continue with Google**, or enter your email for a one-time
+  link. Your address must be on `AOP_ALLOWED_EMAILS` (the Render service's
+  **Environment** tab, workspace `ctl`). Add your audience's addresses or
+  domain there before the demo.
 - **Length:** about 3–4 minutes for the tour, plus about 1 minute for the
   optional Slack beat.
 
@@ -18,7 +20,7 @@ should appear, and what to do if it doesn't.
 | # | Do | Expect |
 |---|---|---|
 | 1 | Open <https://aop-control-tower.onrender.com/healthz> | `{"ok":true,"slack":true}`. The first hit after idle can take ~50 s (free plan wakes up). |
-| 2 | Open the site root and log in as `demo` | The landing page (REUSABILITY hero) loads. |
+| 2 | Open the site root and sign in | The landing page (REUSABILITY hero) loads. |
 | 3 | **More ▾ → Reset demo**, then confirm the prompt | The incident rail is empty and the service is back to baseline. |
 | 4 | Open Slack in a second window, in the channel the bot is in | The channel is visible next to the browser for the approval beat. |
 | 5 | Optional smoke test: `@bot scene 2` in that channel, then **Reset demo** again | A thread opens, and an incident appears in the UI. This confirms Slack works end to end. |
@@ -113,7 +115,8 @@ through 6 steps. **Exit tour** leaves at any point.
 | Symptom | Fix on stage |
 |---|---|
 | Page spins for ~50 s | The free instance is waking up. Talk through the hook, then reload. Avoid this by doing pre-flight step 1. |
-| Browser re-prompts for the password | Log in again as `demo`. Basic auth is per browser session. |
+| Sent back to the sign-in page | The session ended (12 hours by default, or the server restarted without `AOP_AUTH_SECRET`). Sign in again. |
+| "isn't on the access list" | Add the address or its `@domain` to `AOP_ALLOWED_EMAILS` on Render. It takes effect after the service restarts with the new value. |
 | No Slack thread appears | Approve in the UI and keep going. Afterwards, check `/healthz` for `"slack":true` and the Slack app's Event Subscriptions URL. |
 | Slack **Approve** errors | Approve in the UI. Afterwards, check the Interactivity URL: `https://aop-control-tower.onrender.com/slack/interactions`. |
 | Tour stuck on step 4 | Wait about 10 s, since the run is paced. If it's still stuck, **Exit tour**, select the incident in the rail and approve from its card. |
