@@ -99,8 +99,8 @@ describe("Controller", () => {
 
 describe("defaultSubject", () => {
   it("has a distinct line for every scene and a fallback", () => {
-    const subjects = Array.from({ length: 11 }, (_, index) => defaultSubject(index + 1));
-    expect(new Set(subjects).size).toBe(11);
+    const subjects = Array.from({ length: 16 }, (_, index) => defaultSubject(index + 1));
+    expect(new Set(subjects).size).toBe(16);
     expect(defaultSubject(99)).toBe("Incident");
   });
 });

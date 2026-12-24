@@ -34,6 +34,8 @@ import {
   InMemoryExecutionStateStore,
   InMemoryPlatformEventEmitter,
   InMemoryEvidenceRecorder,
+  haltExecution,
+  enforceBudget,
 } from "@aop/worker";
 import { createHash } from "node:crypto";
 import type { DecisionRegistry } from "../decision-registry.js";
@@ -86,6 +88,21 @@ export async function runScenario(deps: RunScenarioDeps): Promise<void> {
       case 11:
         await sceneOperationalRisk(deps);
         break;
+      case 12:
+        await sceneAmbiguous(deps);
+        break;
+      case 13:
+        await sceneFrozenPlan(deps);
+        break;
+      case 14:
+        await scenePreflightDrift(deps);
+        break;
+      case 15:
+        await sceneHalt(deps);
+        break;
+      case 16:
+        await sceneBudget(deps);
+        break;
       default:
         await deps.presenter.blocked(`Unknown scene ${deps.scene}`);
         deps.store.setStatus(deps.incidentId, deps.now().toISOString(), "FAILED");
@@ -109,10 +126,12 @@ const RISK_DEMOS: Record<number, { signal: string; evidence: string; control: st
   11: { signal: "a merged customer retains a wallet link to the superseded profile", evidence: "profile owner cus_88421 differs from wallet owner cus_77103", control: "authoritative ownership reconciliation with an explicit human gate", outcome: "Funds remain frozen until ownership is reviewed and audited" },
 };
 
+// ── SCENES 2-11: scripted illustrations. No platform code runs here. ──
 async function sceneOperationalRisk(deps: RunScenarioDeps): Promise<void> {
   const { presenter, store, incidentId, now, scene } = deps;
   const demo = RISK_DEMOS[scene]!;
   await presenter.lane("RECEIVED");
+  await presenter.step("Scripted illustration: this scene narrates a failure pattern and runs no platform code");
   await presenter.step(`Signal detected: ${demo.signal}`);
   await presenter.lane("CONTEXT");
   await presenter.ok(`Customer-impact evidence: ${demo.evidence}`, "OBSERVATION");
@@ -301,4 +320,120 @@ async function sceneHappyPath(deps: RunScenarioDeps): Promise<void> {
   await presenter.why("every governed decision is durable, ordered, tenant-scoped evidence — the whole run is auditable after the fact");
   await presenter.trust({ ledger: history.entries.length });
   store.setStatus(incidentId, now().toISOString(), "RESOLVED");
+}
+
+// ── SCENE 12: ambiguous ticket → escalate ──
+async function sceneAmbiguous(deps: RunScenarioDeps): Promise<void> {
+  const { presenter, store, incidentId, now } = deps;
+  const vague = F.incident({ subject: "customer profile and wallet ownership do not agree", description: "the wallet appears linked to the wrong customer profile" });
+  const opcA = F.errorSpikeOpc({ opc_id: "opc_profile_reconciliation", name: "Customer Profile Reconciliation" });
+  const opcB = F.errorSpikeOpc({ opc_id: "opc_wallet_reconciliation", name: "Wallet Ownership Reconciliation" });
+  await presenter.step("A customer-state mismatch scores almost equally against profile and wallet reconciliation procedures");
+  await presenter.lane("OPC_MATCHED");
+  const match = await matchOpc(vague, [opcA, opcB], { minimumRequiredMargin: 0.15, semanticMatcher: new TextOverlapSemanticMatcher(), evidenceSink: new InMemoryOpcMatchEvidenceSink() });
+  if (match.outcome === "MATCHED") {
+    await presenter.blocked(`Auto-picked ${match.selected_opc_id} — this should NOT happen`);
+    store.setStatus(incidentId, now().toISOString(), "FAILED");
+    return;
+  }
+  await presenter.blocked(`Outcome: ${match.outcome} — escalated to a human, no OPC auto-selected`);
+    await presenter.why("the platform will not guess whether identity or wallet ownership is authoritative; it hands the case to a human");
+  store.setStatus(incidentId, now().toISOString(), "ESCALATED");
+}
+
+// ── SCENE 13: frozen plan ──
+async function sceneFrozenPlan(deps: RunScenarioDeps): Promise<void> {
+  const { presenter, store, incidentId, now } = deps;
+  const contextPackage = await assembleContextPackage({ tenantId: F.TENANT, requestId: "INC-4417", executionId: "exec_1", opcId: "opc_error_spike", requiredContext: F.errorSpikeOpc().required_context, connectorRegistry: F.demoRegistry(), now: N });
+  const plan = await runPlanning({ investigation: await runInvestigation({ incomingRequest: F.incident(), opc: F.errorSpikeOpc(), contextPackage, llmProvider: F.investigationProvider() }), opc: F.errorSpikeOpc(), availableActions: [F.restartAction], llmProvider: F.planningProvider() });
+  await presenter.lane("WAITING_APPROVAL");
+  await presenter.step('Approved action: restart_service, bound to a frozen plan');
+  await presenter.step("The executor attempts to substitute an unapproved version, 9.9.9-attacker…");
+  try {
+    assertMatchesFrozenPlan(plan, { step_id: "step_1", action_ref: "restart_service", parameters: { version: "9.9.9-attacker" } });
+    await presenter.blocked("Substitution allowed — this should NOT happen");
+    store.setStatus(incidentId, now().toISOString(), "FAILED");
+  } catch (e) {
+    await presenter.blocked(`Blocked: ${(e as Error).constructor.name} — the frozen plan rejected the change`);
+    await presenter.why("the exact action and parameters a human approved are fixed in the plan; any change forces re-approval");
+    store.setStatus(incidentId, now().toISOString(), "BLOCKED");
+  }
+}
+
+// ── SCENE 14: preflight drift ──
+async function scenePreflightDrift(deps: RunScenarioDeps): Promise<void> {
+  const { presenter, store, incidentId, now } = deps;
+  await presenter.lane("EXECUTING");
+  await presenter.step("A restart was approved while the service was at version 1.2.3 …");
+  await presenter.step("… but the service moved to version 1.2.4 before execution");
+  const connector = new SimulatedActionConnector(F.actionConnectorDescriptor, F.secretResolver, new Map([["version", "1.2.4"]]), () => N);
+  const gate = await runApprovalAcceptanceGate({ tenantId: F.TENANT, policyDecision: evaluatePolicy({ decisionId: "dec_1", createdAt: N.toISOString(), proposedAction: F.proposedAction(), environment: "prod", actionDefinition: F.restartAction, missingRequiredEvidence: false, killSwitchActive: false, policyRules: [{ rule_id: "r", when: { environment: "prod", risk_class_in: ["R2"] }, decision: "REQUIRE_APPROVAL", approval_route: "senior_oncall" }], policyVersion: "v1", evidenceSummary: { precedent_count: 0, verified_success_count: 0, rollback_count: 0, failure_count: 0 }, now: N }), proposedAction: F.proposedAction(), decision: "APPROVED", actorId: F.APPROVER, identityResolver: F.identityResolver(), now: N, authorizationId: "auth_1", signedPlanHash: "sha256:plan", issuedBy: "approval-gate" });
+  if (gate.outcome !== "AUTHORIZED") {
+    await presenter.blocked("Gate rejected");
+    store.setStatus(incidentId, now().toISOString(), "FAILED");
+    return;
+  }
+  const gated = await runGatedExecution(connector, F.restartAction, { version: "1.3.0" }, { checks: [{ field_ref: "version", expected_value: "1.2.3", tolerance: "exact" }] }, gate.authorization, "op_1");
+  if (gated.outcome === "EXECUTED") {
+    await presenter.blocked("Executed despite drift — this should NOT happen");
+    store.setStatus(incidentId, now().toISOString(), "FAILED");
+    return;
+  }
+  await presenter.blocked(`Blocked: ${gated.outcome} — execution refused, sandbox untouched (still ${String(connector.getTargetState("version"))})`);
+  await presenter.why("a valid approval does not cover a target that has since changed; the platform requires a fresh plan and approval");
+  store.setStatus(incidentId, now().toISOString(), "BLOCKED");
+}
+
+// ── SCENE 15: emergency halt ──
+async function sceneHalt(deps: RunScenarioDeps): Promise<void> {
+  const { presenter, store, incidentId, now } = deps;
+  const stateStore = new InMemoryExecutionStateStore();
+  const evidenceRecorder = new InMemoryEvidenceRecorder();
+  const machine = new ExecutionStateMachine({ stateStore, eventEmitter: new InMemoryPlatformEventEmitter(), evidenceRecorder, now: () => N });
+  const { execution } = await machine.createExecution({ tenantId: F.TENANT, requestId: "INC-9002", opcId: "opc_error_spike", opcVersion: "1.0.0" });
+  await machine.transitionTo({ tenantId: F.TENANT, executionId: execution.execution_id, toState: "OPC_MATCHED", eventType: "opc.matched", evidenceType: "CONTEXT", evidenceSummary: "matched" });
+  await machine.transitionTo({ tenantId: F.TENANT, executionId: execution.execution_id, toState: "CONTEXT_ASSEMBLY", eventType: "context", evidenceType: "CONTEXT", evidenceSummary: "assembling" });
+  await machine.transitionTo({ tenantId: F.TENANT, executionId: execution.execution_id, toState: "INVESTIGATING", eventType: "inv", evidenceType: "OBSERVATION", evidenceSummary: "investigating" });
+  await presenter.lane("INVESTIGATING");
+  await presenter.step("A duplicate-customer profile merge is in-flight (state: INVESTIGATING)");
+
+  const req = { requiredHaltRoles: ["senior_oncall", "platform_owner"], identityResolver: F.identityResolver(), stateMachine: machine, stateStore } as const;
+  const bad = await haltExecution({ ...req, tenantId: F.TENANT, executionId: execution.execution_id, haltRequest: { actor: { id: F.PROPOSER, role: "senior_oncall" }, scope: "single_execution", reason: "curious", created_at: N.toISOString() } });
+  await presenter.blocked(`${F.PROPOSER} tries to halt claiming 'senior_oncall' → ${bad.outcome} (real role is only 'operator')`);
+  await presenter.why("the request's self-claimed role is ignored; authorization uses the actor's real resolved identity");
+
+  const good = await haltExecution({ ...req, tenantId: F.TENANT, executionId: execution.execution_id, haltRequest: { actor: { id: F.APPROVER, role: "senior_oncall" }, scope: "single_execution", reason: "customer-facing incident, pausing automation", created_at: N.toISOString() } });
+  if (good.outcome !== "HALTED") {
+    await presenter.blocked(`Unexpected: ${good.outcome}`);
+    store.setStatus(incidentId, now().toISOString(), "FAILED");
+    return;
+  }
+  await presenter.ok(`${F.APPROVER} halts it → state ${good.execution.state}, with an auditable OUTCOME evidence record`, "OUTCOME");
+  await presenter.why("an authorized operator can stop a risky customer-profile merge instantly, and the halt itself is audited");
+  store.setStatus(incidentId, now().toISOString(), "HALTED");
+}
+
+// ── SCENE 16: budget guardrail ──
+async function sceneBudget(deps: RunScenarioDeps): Promise<void> {
+  const { presenter, store, incidentId, now } = deps;
+  const stateStore = new InMemoryExecutionStateStore();
+  const evidenceRecorder = new InMemoryEvidenceRecorder();
+  const machine = new ExecutionStateMachine({ stateStore, eventEmitter: new InMemoryPlatformEventEmitter(), evidenceRecorder, now: () => N });
+  const { execution } = await machine.createExecution({ tenantId: F.TENANT, requestId: "INC-9003", opcId: "opc_error_spike", opcVersion: "1.0.0" });
+  await machine.transitionTo({ tenantId: F.TENANT, executionId: execution.execution_id, toState: "OPC_MATCHED", eventType: "m", evidenceType: "CONTEXT", evidenceSummary: "m" });
+  await machine.transitionTo({ tenantId: F.TENANT, executionId: execution.execution_id, toState: "CONTEXT_ASSEMBLY", eventType: "c", evidenceType: "CONTEXT", evidenceSummary: "c" });
+  await machine.transitionTo({ tenantId: F.TENANT, executionId: execution.execution_id, toState: "INVESTIGATING", eventType: "i", evidenceType: "OBSERVATION", evidenceSummary: "i" });
+  await presenter.lane("INVESTIGATING");
+  const current = (await stateStore.get(F.TENANT, execution.execution_id))!;
+  await stateStore.save({ ...current, budget_consumed: { investigation_tokens: 15_000, planning_tokens: 0, tool_calls: 4 } });
+  await presenter.step("Wallet-risk investigation consumed 15,000 tokens against a 10,000 ceiling");
+  const result = await enforceBudget({ tenantId: F.TENANT, executionId: execution.execution_id, budget: F.errorSpikeOpc().budget, stateMachine: machine, stateStore, evidenceRecorder, now: () => N });
+  if (result.outcome !== "ESCALATED") {
+    await presenter.blocked(`Unexpected: ${result.outcome}`);
+    store.setStatus(incidentId, now().toISOString(), "FAILED");
+    return;
+  }
+  await presenter.blocked(`Escalated: BUDGET_EXCEEDED (${result.exceededDimensions.join(", ")}) → state ${result.execution.state}`);
+  await presenter.why("it escalates rather than presenting a partial wallet-risk assessment as a complete answer");
+  store.setStatus(incidentId, now().toISOString(), "ESCALATED");
 }

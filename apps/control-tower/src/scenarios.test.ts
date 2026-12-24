@@ -2,9 +2,13 @@ import { describe, it, expect } from "vitest";
 import { SCENARIOS, scenarioByKey, scenarioByScene, scenarioKeyFromText } from "./scenarios.js";
 
 describe("scenarios", () => {
-  it("has one live P1 plus ten lab incidents, with one approval gate", () => {
-    expect(SCENARIOS).toHaveLength(11);
+  it("has one live P1, ten lab incidents and five guardrails, with one approval gate", () => {
+    expect(SCENARIOS).toHaveLength(16);
     expect(SCENARIOS.filter((s) => s.hasApprovalGate).map((s) => s.scene)).toEqual([1]);
+  });
+
+  it("marks exactly scenes 2-11 as scripted", () => {
+    expect(SCENARIOS.filter((s) => s.scripted).map((s) => s.scene)).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
   });
 
   it("looks up by key and by scene, undefined when missing", () => {

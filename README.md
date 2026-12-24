@@ -22,8 +22,10 @@ for why it's worth building — an evidence-driven engineering control plane
 (the ECP discipline, under the Agentic Operations Platform name), not
 another agent-does-a-task demo.
 
-**Status:** scaffolded, not yet built. Phase 1 (Discovery) has not run yet — see
-[Running the loop](#running-the-loop) below.
+**Status:** working prototype. The governed pipeline and its guardrails run and
+are unit-tested, against simulated connectors, a simulated LLM provider and a
+simulated identity directory. It has not run against a real production system.
+See [DEMO.md](DEMO.md) to run it.
 
 ---
 
@@ -71,7 +73,7 @@ upstream repo.
 | `loop/modes/` | generated output — do not edit directly, regenerate instead |
 | `docs/HOW-IT-WORKS.md` | the 4-phase fleet and inner loop, explained |
 | `docs/GUARDRAILS.md` | budgets, self-heal, the real test gate — the safety story |
-| `packages/`, `apps/` | the product's own workspaces — empty scaffolding until Phase 3 builds into them |
+| `packages/`, `apps/` | the product's own workspaces: the governed pipeline, guardrails and demo apps |
 
 ---
 

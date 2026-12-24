@@ -1,5 +1,7 @@
 /**
- * One live P1 plus ten high-impact customer profile / wallet lab incidents.
+ * One live P1, ten customer profile / wallet lab incidents, and five guardrails.
+ * Scenes 2-11 are scripted illustrations: they narrate a failure pattern and run
+ * no platform code. Scene 1 and scenes 12-16 run the real @aop packages.
  * Kept as plain data so the UI, trigger routes, and engine share one catalogue.
  */
 
@@ -12,6 +14,8 @@ export interface Scenario {
   blurb: string;
   /** True only for the happy path, which parks at a live approval gate. */
   hasApprovalGate: boolean;
+  /** True when the scene only narrates; false when it runs real platform code. */
+  scripted: boolean;
 }
 
 export const SCENARIOS: readonly Scenario[] = [
@@ -21,6 +25,7 @@ export const SCENARIOS: readonly Scenario[] = [
     title: "Profile DB latency cascade — governed end to end",
     blurb: "Slow profile DB → wallet failures → approve → remediate → verify",
     hasApprovalGate: true,
+    scripted: false,
   },
   {
     scene: 2,
@@ -28,6 +33,7 @@ export const SCENARIOS: readonly Scenario[] = [
     title: "Cache stampede after synchronized TTL expiry",
     blurb: "A cold cache fans thousands of requests into the profile database",
     hasApprovalGate: false,
+    scripted: true,
   },
   {
     scene: 3,
@@ -35,6 +41,7 @@ export const SCENARIOS: readonly Scenario[] = [
     title: "Hot customer key saturates a cache shard",
     blurb: "One high-traffic profile monopolizes cache capacity and latency",
     hasApprovalGate: false,
+    scripted: true,
   },
   {
     scene: 4,
@@ -42,6 +49,7 @@ export const SCENARIOS: readonly Scenario[] = [
     title: "Stale KYC state authorizes the wrong wallet behavior",
     blurb: "Cached eligibility disagrees with the profile system of record",
     hasApprovalGate: false,
+    scripted: true,
   },
   {
     scene: 5,
@@ -49,6 +57,7 @@ export const SCENARIOS: readonly Scenario[] = [
     title: "Invalid customer IDs penetrate the cache",
     blurb: "Nonexistent profile lookups bypass cache and amplify database load",
     hasApprovalGate: false,
+    scripted: true,
   },
   {
     scene: 6,
@@ -56,12 +65,18 @@ export const SCENARIOS: readonly Scenario[] = [
     title: "Profile DB connection pool exhaustion",
     blurb: "Slow queries consume every connection and block unrelated customers",
     hasApprovalGate: false,
+    scripted: true,
   },
-  { scene: 7, key: "retry-storm", title: "Wallet retry storm overwhelms profile APIs", blurb: "Retries without jitter multiply a partial dependency failure", hasApprovalGate: false },
-  { scene: 8, key: "idempotency-expiry", title: "Wallet idempotency record expires too early", blurb: "A retried debit risks charging a customer twice", hasApprovalGate: false },
-  { scene: 9, key: "replica-lag", title: "Read replica lag serves an outdated balance", blurb: "Profile and wallet reads disagree immediately after a write", hasApprovalGate: false },
-  { scene: 10, key: "poisoned-cache", title: "Schema rollout poisons cached profiles", blurb: "Mixed application versions cannot deserialize the same cache entry", hasApprovalGate: false },
-  { scene: 11, key: "reconciliation-drift", title: "Profile-wallet ownership reconciliation drift", blurb: "A wallet points to a merged or superseded customer identity", hasApprovalGate: false },
+  { scene: 7, key: "retry-storm", title: "Wallet retry storm overwhelms profile APIs", blurb: "Retries without jitter multiply a partial dependency failure", hasApprovalGate: false, scripted: true },
+  { scene: 8, key: "idempotency-expiry", title: "Wallet idempotency record expires too early", blurb: "A retried debit risks charging a customer twice", hasApprovalGate: false, scripted: true },
+  { scene: 9, key: "replica-lag", title: "Read replica lag serves an outdated balance", blurb: "Profile and wallet reads disagree immediately after a write", hasApprovalGate: false, scripted: true },
+  { scene: 10, key: "poisoned-cache", title: "Schema rollout poisons cached profiles", blurb: "Mixed application versions cannot deserialize the same cache entry", hasApprovalGate: false, scripted: true },
+  { scene: 11, key: "reconciliation-drift", title: "Profile-wallet ownership reconciliation drift", blurb: "A wallet points to a merged or superseded customer identity", hasApprovalGate: false, scripted: true },
+  { scene: 12, key: "ambiguous-ticket", title: "Ambiguous ticket escalates instead of guessing", blurb: "Two procedures score almost equally, so a human decides", hasApprovalGate: false, scripted: false },
+  { scene: 13, key: "frozen-plan", title: "Frozen plan rejects a swapped action", blurb: "The executor tries to run something other than what was approved", hasApprovalGate: false, scripted: false },
+  { scene: 14, key: "preflight-drift", title: "Preflight drift blocks a stale approval", blurb: "The target changed between approval and execution", hasApprovalGate: false, scripted: false },
+  { scene: 15, key: "emergency-halt", title: "Emergency halt is role-gated", blurb: "The wrong person cannot stop a run; the right one can", hasApprovalGate: false, scripted: false },
+  { scene: 16, key: "budget-ceiling", title: "Budget ceiling stops a runaway investigation", blurb: "Spending past the token limit escalates to a human", hasApprovalGate: false, scripted: false },
 ] as const;
 
 export function scenarioByKey(key: string): Scenario | undefined {

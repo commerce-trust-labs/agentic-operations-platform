@@ -542,6 +542,11 @@
         "replica-lag": { group:"Wallet integrity", control:"Read-your-writes and revision preflight", expect:"Prevents action on stale balance" },
         "poisoned-cache": { group:"Release safety", control:"Versioned cache schema and canary", expect:"Quarantines incompatible entries" },
         "reconciliation-drift": { group:"Customer identity", control:"Authoritative ownership reconciliation", expect:"Freezes funds for human review" },
+        "ambiguous-ticket": { group:"Guardrails (real platform code)", control:"Procedure-match margin", expect:"Escalates instead of guessing" },
+        "frozen-plan": { group:"Guardrails (real platform code)", control:"Frozen plan check", expect:"Blocks the swapped action" },
+        "preflight-drift": { group:"Guardrails (real platform code)", control:"Preflight state check", expect:"Refuses to execute on changed state" },
+        "emergency-halt": { group:"Guardrails (real platform code)", control:"Role-gated halt", expect:"Refuses the wrong role, obeys the right one" },
+        "budget-ceiling": { group:"Guardrails (real platform code)", control:"Token budget", expect:"Escalates when the limit is passed" },
       };
 
       const incidents = new Map();
@@ -1119,10 +1124,10 @@
       function openLab() {
         const groups = {};
         scenarios.filter(s=>s.scene>=2).forEach(s=>{ const m=LAB[s.key]||{}; (groups[m.group||"Scenarios"]=groups[m.group||"Scenarios"]||[]).push(s); });
-        let html = `<button class="close" onclick="closeAll()">✕</button><h2>Demo Lab · Top 10 revenue-risk incidents</h2><p style="color:var(--muted);font-size:13px;margin:0 0 6px">Realistic cache, database, identity, and wallet failure patterns. Each run exposes impact evidence, the safety control, and expected containment.</p>`;
+        let html = `<button class="close" onclick="closeAll()">✕</button><h2>Demo Lab · Guardrails and incident patterns</h2><p style="color:var(--muted);font-size:13px;margin:0 0 6px">The guardrails run real platform code. Scenarios marked Scripted narrate a failure pattern and run no platform code.</p>`;
         for (const [g, list] of Object.entries(groups)) {
           html += `<div class="lab-group">${g}</div>`;
-          for (const s of list) { const m=LAB[s.key]||{}; html += `<div class="lab"><div class="lt">${esc(s.title.split("—")[0].trim())}</div><div class="lc">Control: ${esc(m.control||"")}</div><div class="le">Expected: ${esc(m.expect||"")}</div><button class="ghost" onclick="runLab('${s.key}')">Run scenario</button></div>`; }
+          for (const s of list) { const m=LAB[s.key]||{}; html += `<div class="lab"><div class="lt">${esc(s.title.split("—")[0].trim())}${s.scripted?" · Scripted":""}</div><div class="lc">Control: ${esc(m.control||"")}</div><div class="le">Expected: ${esc(m.expect||"")}</div><button class="ghost" onclick="runLab('${s.key}')">Run scenario</button></div>`; }
         }
         el("drawer").innerHTML = html; el("overlay").classList.add("show"); el("drawer").classList.add("show");
       }

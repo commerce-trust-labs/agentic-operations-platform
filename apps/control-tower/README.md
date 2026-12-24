@@ -9,10 +9,9 @@ evidence-grounded claims, the frozen-plan hash, the policy result, the
 `ON_BEHALF_OF` authorization, the connector (SANDBOX vs real), and the ledger
 event count. A **live approval gate can be acted on from the UI or a real
 Slack thread** (first valid decision wins), and a **Demo Lab** drawer houses
-ten customer profile / wallet lab incidents. It runs the **same real platform
-code** the CLI demo (`pnpm demo`) and the test suite exercise — the UI just
-streams it. The five guardrail scenes (ambiguous ticket, frozen plan, preflight
-drift, emergency halt, budget) live in the CLI demo (`pnpm demo`).
+the five guardrails and ten scripted incident patterns. The live incident and
+the guardrails run the **same real platform code** the CLI demo (`pnpm demo`)
+and the test suite exercise. The scripted patterns only narrate.
 
 Design language: dark enterprise console —
 Inter + JetBrains Mono, orange for *authorization required*, blue for
@@ -42,9 +41,11 @@ pnpm ui              # starts on http://localhost:4000
 
 Open <http://localhost:4000>. Click **▶ Trigger incident** to run the governed
 happy path — it parks at the approval gate; click **Approve (as riley-lead)**
-and watch it execute, verify, and resolve. The **Demo Lab** scenes 2–11 walk
-through customer profile / wallet incidents (cache stampede, hot key, stale
-KYC, retry storm, …), each stopping before any production mutation.
+and watch it execute, verify, and resolve. In the **Demo Lab**, the
+**Guardrails** group fires scenes 12–16 (ambiguous ticket, frozen plan,
+preflight drift, emergency halt, budget) against real platform code. Scenes
+2–11 are scripted walk-throughs of customer profile / wallet failure patterns
+(cache stampede, hot key, stale KYC, retry storm, …).
 
 The Slack pill in the header reads **UI-only** until you wire Slack below.
 
@@ -113,7 +114,7 @@ Now the loop is closed:
 
 - **@-mention the bot** in the channel (e.g. "@bot checkout is throwing 500s")
   → an incident opens, threads its progress, and posts an **Approve / Reject**
-  card when it reaches the gate. Add "scene 3" etc. to fire a Demo Lab incident.
+  card when it reaches the gate. Add "scene 12" to "scene 16" to fire a guardrail.
 - Click **Approve** in Slack *or* in the UI — whichever acts first wins, the
   Slack card rewrites to the decision, and the UI updates over SSE. Try it
   both ways.
@@ -150,6 +151,8 @@ pick this repository, and apply. It deploys `main` to the free plan.
   ledger), every guardrail, the separation-of-duties check (the proposer
   cannot approve their own action — try approving *as sam-oncall* in the UI and
   it escalates), the Slack signature verification.
+- **Scripted:** scenes 2–11 narrate a failure pattern and its control. They run
+  no platform code. The past tickets on the home board are illustrative too.
 - **Simulated by design:** the action connector (a sandbox), the LLM provider
   (a fixed transcript so the demo is deterministic), and the identity
   directory. Real production connectors are the explicitly-scoped next phase.
@@ -164,7 +167,7 @@ pick this repository, and apply. It deploys `main` to the free plan.
 | SSE wire format | `src/sse.ts` |
 | Orchestration seam (id alloc, decision routing) | `src/controller.ts` |
 | Slack signature verify / blocks / interaction parse / principal map | `src/slack/*` |
-| The event-emitting pipeline (all six scenes) | `src/engine/run-scenario.ts` |
+| The event-emitting pipeline (scene 1 and scenes 12–16) | `src/engine/run-scenario.ts` |
 | HTTP + SSE + Slack wiring | `src/server.ts` |
 | The single-page UI | `public/index.html` |
 
