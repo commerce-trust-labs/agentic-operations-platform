@@ -103,7 +103,8 @@ through 6 steps. **Exit tour** leaves at any point.
 | Beat | How | Point it makes |
 |---|---|---|
 | Trigger from Slack | In the channel: `@bot scene 8` (wallet idempotency) or `@bot retry storm` | Incidents open from chat. The UI picks it up live. |
-| Demo Lab | **More ▾ → Demo Lab**, pick any of scenes 2–11 | The same governed building blocks run on ten different failure modes, and each stops before any production mutation. |
+| Guardrails | **More ▾ → Demo Lab → Guardrails**, or `@bot scene 13` | Real platform code refuses an unsafe action: a swapped plan, changed state, the wrong role or an overspent budget. |
+| Incident patterns | **More ▾ → Demo Lab**, any scenario marked *Scripted* | A scripted walk-through of a failure pattern and its control. Say that it is scripted. |
 | Separation of duties | With `SLACK_USER_MAP` mapping a second person to `sam-oncall`, have them click **Approve** | The proposer's own approval is refused and escalated. |
 
 ---

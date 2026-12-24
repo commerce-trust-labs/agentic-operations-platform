@@ -146,6 +146,16 @@ export function defaultSubject(scene: number): string {
       return "Mixed-version rollout poisoned cached customer profiles";
     case 11:
       return "Profile-wallet ownership reconciliation drift";
+    case 12:
+      return "Customer profile and wallet ownership do not agree";
+    case 13:
+      return "Approved action swapped before execution";
+    case 14:
+      return "Target changed after approval";
+    case 15:
+      return "Operator requests an emergency halt";
+    case 16:
+      return "Investigation exceeded its token budget";
     default:
       return "Incident";
   }
